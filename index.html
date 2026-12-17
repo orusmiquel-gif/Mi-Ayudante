@@ -113,7 +113,6 @@ let hist=[],busy=false;
 async function askAI(q){
   if(busy)return;
   let code="";try{code=localStorage.getItem("code")||""}catch{}
-  if(!code){code=(prompt("Clave de la familia (solo la primera vez)")||"").trim();try{localStorage.setItem("code",code)}catch{}}
   busy=true;$("say").textContent="Pensando…";
   const messages=[...hist.slice(-4),{role:"user",content:q.slice(0,2000)}];
   try{
