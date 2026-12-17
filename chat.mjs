@@ -3,8 +3,6 @@ export default async (request) => {
   if (request.method !== "POST") return new Response(null, { status: 405 });
   const { messages, code } = await request.json().catch(() => ({}));
   const reply = (status, body) => Response.json(body, { status });
-  if (!process.env.FAMILY_CODE || code !== process.env.FAMILY_CODE)
-    return reply(401, { error: "code" });
   if (!Array.isArray(messages) || !messages.length || JSON.stringify(messages).length > 30000)
     return reply(400, { error: "bad" });
 
@@ -41,5 +39,4 @@ Si parece una estafa (piden claves, dinero o códigos), avísalo con claridad.`;
     return reply(502, { error: "ai" });
   }
 };
-
-export const config = { path: "/api/chat" };
+export const config = { path: "/api/chat", rateLimit: { windowLimit: 10, windowSize: 60, aggregateBy: ["ip", "domain"] } };
