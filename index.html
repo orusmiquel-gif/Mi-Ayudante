@@ -1,0 +1,158 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mi Ayudante</title><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#111111">
+<style>
+*{box-sizing:border-box}
+html{font-size:20px}html.big{font-size:25px}
+body{margin:0 auto;max-width:760px;padding:16px;background:#0b0b0b;color:#fff;font:1rem/1.45 "Segoe UI",system-ui,sans-serif}
+#clock{font-size:3rem;font-weight:800;color:#ff7a00;line-height:1}
+button,input,a.b{font:inherit;border-radius:18px;min-height:64px;border:2px solid #333;background:#1b1b1b;color:#fff;padding:10px 16px}
+button,a.b{cursor:pointer;font-weight:700;text-decoration:none;display:flex;align-items:center;justify-content:center;gap:8px}
+:focus-visible{outline:4px solid #fff}
+#mic{display:flex;flex-direction:column;width:220px;height:220px;border-radius:50%;margin:18px auto;background:#ff7a00;color:#000;border:10px solid #3a2000;font-size:1.3rem}
+#mic span{font-size:3.5rem}
+#mic.on{animation:p 1s infinite alternate}
+@keyframes p{to{box-shadow:0 0 0 18px #ff7a0055}}
+@media(prefers-reduced-motion:reduce){#mic.on{animation:none;border-color:#fff}}
+#say{background:#fff;color:#000;border-radius:18px;padding:16px;font-size:1.15rem}
+.row{display:flex;gap:10px;margin:10px 0}.row>*{flex:1;min-width:0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.sos{background:#fff;color:#000}
+#panel{border-top:4px solid #ff7a00;padding-top:6px}
+#panel:empty{display:none}
+.go{background:#ff7a00;color:#000;border-color:#ff7a00}
+</style></head><body>
+<div id="clock"></div><div id="date"></div>
+<button id="mic"><span>🎤</span><b id="mtxt">Pulse y hable</b></button>
+<div id="say" aria-live="polite"></div>
+<div class="row"><input id="txt" placeholder="O escriba aquí" aria-label="Escriba aquí"><button id="send" class="go" style="flex:0 0 auto">Enviar</button></div>
+<div class="grid">
+<button data-p="call">📞 Llamar</button><button data-p="rem">⏰ Avisos</button>
+<button data-p="list">📝 Lista</button><button id="meteo">🌤️ El tiempo</button>
+<button id="again">🔊 Repetir</button><button id="size">🔍 Letra grande</button>
+</div>
+<div id="panel"></div>
+<a class="b sos" href="tel:112">🆘 Emergencia: llamar al 112</a>
+<script>
+const $=id=>document.getElementById(id);
+const load=(k)=>{try{return JSON.parse(localStorage.getItem(k))||[]}catch{return[]}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{say("No he podido guardar.")}};
+let last="",voice,rec,open="";
+
+function pickVoice(){
+  const v=speechSynthesis.getVoices().filter(v=>v.lang.startsWith("es"));
+  const score=x=>(/natural|neural/i.test(x.name)?4:0)+(/google|enhanced|premium|mejorada/i.test(x.name)?2:0)+(x.lang==="es-ES"?1:0);
+  voice=v.sort((a,b)=>score(b)-score(a))[0];
+}
+if(window.speechSynthesis){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
+function say(t){
+  $("say").textContent=last=t;
+  if(!window.speechSynthesis)return;
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(t);
+  u.lang="es-ES";if(voice)u.voice=voice;u.rate=.92;
+  speechSynthesis.speak(u);
+}
+function el(tag,text,parent,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;parent.appendChild(e);return e}
+
+const panels={
+  call:{key:"contacts",title:"Llamar a la familia",fields:[["Nombre","text"],["Teléfono","tel"]]},
+  rem:{key:"rems",title:"Avisos diarios (suenan solo con la app abierta)",fields:[["Qué hay que hacer","text"],["Hora","time"]]},
+  list:{key:"items",title:"Lista de la compra y notas",fields:[["Escriba algo","text"]]}
+};
+function draw(name){
+  open=name;const P=$("panel");P.textContent="";if(!name)return;
+  const c=panels[name],data=load(c.key);
+  el("h2",c.title,P);
+  data.forEach((d,i)=>{
+    const r=el("div","",P,"row");
+    if(name==="call"){const a=el("a","📞 "+d[0],r,"b go");a.href="tel:"+d[1].replace(/[^+\d]/g,"")}
+    else el("button",d.join(" · "),r).onclick=()=>say(d.join(", "));
+    const x=el("button","Borrar",r);x.style.flex="0 0 auto";
+    x.onclick=()=>{if(x.textContent==="Borrar"){x.textContent="¿Seguro?";return}data.splice(i,1);save(c.key,data);draw(name)};
+  });
+  const inputs=c.fields.map(([ph,type])=>{const i=el("input","",el("div","",P,"row"));i.placeholder=ph;i.type=type;i.setAttribute("aria-label",ph);return i});
+  el("button","Guardar",el("div","",P,"row"),"go").onclick=()=>{
+    const v=inputs.map(i=>i.value.trim());
+    if(v.some(x=>!x))return say("Rellene todos los huecos, por favor.");
+    data.push(v);save(c.key,data);draw(name);say("Guardado.");
+  };
+}
+document.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{draw(open===b.dataset.p?"":b.dataset.p);if(open)$("panel").scrollIntoView()});
+
+function weather(){
+  if(!navigator.geolocation)return say("Este aparato no me deja saber dónde está.");
+  say("Un momento, miro el tiempo.");
+  navigator.geolocation.getCurrentPosition(async p=>{
+    try{
+      const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.coords.latitude.toFixed(2)}&longitude=${p.coords.longitude.toFixed(2)}&current=temperature_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1`);
+      if(!r.ok)throw 0;
+      const d=await r.json();
+      say(`Ahora hay ${Math.round(d.current.temperature_2m)} grados. Hoy la máxima es ${Math.round(d.daily.temperature_2m_max[0])} y la mínima ${Math.round(d.daily.temperature_2m_min[0])}. Probabilidad de lluvia: ${d.daily.precipitation_probability_max[0]} por ciento.`);
+    }catch{say("No he podido mirar el tiempo. Revise el wifi.")}
+  },()=>say("Para decirle el tiempo necesito permiso de ubicación."));
+}
+function run(q){
+  q=q.trim();if(!q)return;$("txt").value="";
+  const t=q.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  let m;
+  if(m=q.match(/^(?:apunta|anota|añade)\s+(.+)/i)){const d=load("items");d.push([m[1]]);save("items",d);draw("list");say("Apuntado: "+m[1])}
+  else if(/llama/.test(t)){
+    const c=load("contacts").find(c=>t.includes(c[0].toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")));
+    draw("call");say(c?`Pulse el botón naranja para llamar a ${c[0]}.`:"Elija a quién llamar, o añada el contacto.");
+  }
+  else if(/que hora/.test(t))say("Son las "+new Date().toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"}));
+  else if(/que dia|fecha/.test(t))say("Hoy es "+$("date").textContent);
+  else if(/el tiempo|llov|lluvia/.test(t))weather();
+  else if(/aviso|pastilla|medic/.test(t)){draw("rem");say("Estos son sus avisos.")}
+  else if(/lista|compra/.test(t)){draw("list");say("Esta es su lista.")}
+  else askAI(q);
+}
+let hist=[],busy=false;
+async function askAI(q){
+  if(busy)return;
+  let code="";try{code=localStorage.getItem("code")||""}catch{}
+  if(!code){code=(prompt("Clave de la familia (solo la primera vez)")||"").trim();try{localStorage.setItem("code",code)}catch{}}
+  busy=true;$("say").textContent="Pensando…";
+  const messages=[...hist.slice(-4),{role:"user",content:q.slice(0,2000)}];
+  try{
+    const r=await fetch("/api/chat",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({messages,code})});
+    if(r.status===401){try{localStorage.removeItem("code")}catch{}say("La clave no es correcta. Pregunte otra vez y escríbala de nuevo.");$("txt").value=q}
+    else if(!r.ok){say("No he podido responder. Espere un momento y pruebe otra vez.");$("txt").value=q}
+    else{const{text}=await r.json();hist=[...messages,{role:"assistant",content:text.slice(0,4000)}];say(text)}
+  }catch{say("No hay conexión. Revise el wifi.");$("txt").value=q}
+  busy=false;
+}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const errors={"not-allowed":"El micrófono está bloqueado. Pulse el candado junto a la dirección y permita el micrófono.",
+  "audio-capture":"No encuentro ningún micrófono en este aparato.",
+  "network":"El servicio de voz no responde. Revise internet o pruebe con Google Chrome.",
+  "service-not-allowed":"Este navegador no permite usar la voz. Pruebe con Google Chrome.",
+  "no-speech":"No he oído nada. Pulse y hable un poco más fuerte."};
+$("mic").onclick=()=>{
+  if(rec)return rec.stop();
+  if(!SR)return say("Este navegador no puede escuchar. Abra la app en Google Chrome.");
+  window.speechSynthesis?.cancel();
+  rec=new SR();rec.lang="es-ES";
+  rec.onresult=e=>run(e.results[0][0].transcript);
+  rec.onerror=e=>{if(e.error!=="aborted")say(errors[e.error]||"Error del micrófono: "+e.error)};
+  rec.onend=()=>{rec=null;$("mic").classList.remove("on");$("mtxt").textContent="Pulse y hable"};
+  try{rec.start();$("mic").classList.add("on");$("mtxt").textContent="Le escucho"}catch{rec=null;say("No he podido encender el micrófono.")}
+};
+$("send").onclick=()=>run($("txt").value);
+$("txt").onkeydown=e=>{if(e.key==="Enter")run($("txt").value)};
+$("meteo").onclick=weather;
+$("again").onclick=()=>last&&say(last);
+$("size").onclick=()=>{const b=document.documentElement.classList.toggle("big");$("size").textContent=b?"🔍 Letra normal":"🔍 Letra grande";save("big",b?[1]:[])};
+if(load("big").length)$("size").click();
+const fired=new Set();
+function tick(){
+  const n=new Date(),h=n.toTimeString().slice(0,5);
+  $("clock").textContent=h;
+  $("date").textContent=n.toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"});
+  load("rems").forEach(r=>{const k=n.toDateString()+r.join();if(r[1]===h&&!fired.has(k)){fired.add(k);say("Aviso: "+r[0])}});
+}
+tick();setInterval(tick,5000);
+$("say").textContent=last="¡Hola! Pulse el botón naranja y dígame qué necesita.";
+</script></body></html>
