@@ -1,0 +1,274 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mi Ayudante</title><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#111111">
+<style>
+*{box-sizing:border-box}
+html{font-size:20px}html.big{font-size:25px}
+body{margin:0 auto;max-width:760px;padding:16px;background:#0b0b0b;color:#fff;font:1rem/1.45 "Segoe UI",system-ui,sans-serif}
+#clock{font-size:3rem;font-weight:800;color:#ff7a00;line-height:1}
+button,input,a.b{font:inherit;border-radius:18px;min-height:64px;border:2px solid #333;background:#1b1b1b;color:#fff;padding:10px 16px}
+button,a.b{cursor:pointer;font-weight:700;text-decoration:none;display:flex;align-items:center;justify-content:center;gap:8px}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:4px solid #fff}
+#mic{display:flex;flex-direction:column;width:220px;height:220px;border-radius:50%;margin:18px auto;background:#ff7a00;color:#000;border:10px solid #3a2000;font-size:1.3rem}
+#mic span{font-size:3.5rem}
+#mic.on{animation:p 1s infinite alternate}
+@keyframes p{to{box-shadow:0 0 0 18px #ff7a0055}}
+@media(prefers-reduced-motion:reduce){#mic.on,.it.t{animation:none}#mic.on{border-color:#fff}}
+#say{background:#fff;color:#000;border-radius:18px;padding:16px;font-size:1.15rem;white-space:pre-wrap}
+.row{display:flex;gap:10px;margin:10px 0}.row>*{flex:1;min-width:0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.sos{background:#fff;color:#000}
+#panel{border-top:4px solid #ff7a00;padding-top:6px;margin-bottom:14px}
+#panel:empty{display:none}
+.go{background:#ff7a00;color:#000;border-color:#ff7a00}
+.learn{width:100%;margin-top:12px;font-size:1.25rem}
+.prog{color:#ff7a00;font-weight:800}
+.scene{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:6px;background:#161616;border:6px solid #444;margin:10px auto;padding:10px}
+.scene.movil{width:min(290px,100%);height:400px;border-radius:30px}
+.scene.ordenador{width:100%;height:250px;border-radius:12px;border-top-width:24px}
+.cell{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0}
+.it{background:#2c2c2c;border-radius:12px;padding:6px 8px;font-size:.75rem;text-align:center;max-width:100%;overflow-wrap:anywhere}
+.it.t{background:#ff7a00;color:#000;font-weight:800;outline:4px solid #fff;animation:p 1s infinite alternate}
+.step{font-size:1.4rem;font-weight:700;margin:8px 0}
+.help{background:#1b1b1b;border-left:6px solid #ff7a00;padding:12px;border-radius:12px;margin:10px 0;white-space:pre-wrap}
+.typ{font:700 1.5rem/1.7 ui-monospace,Consolas,monospace;background:#161616;padding:12px;border-radius:12px;overflow-wrap:anywhere;white-space:pre-wrap;margin:8px 0}
+.ch.ok{color:#4ade80}.ch.bad{color:#f87171;text-decoration:underline}
+.opt{width:100%;margin-bottom:8px}.opt.ok{background:#16a34a;border-color:#16a34a}.opt.bad{background:#7f1d1d}
+.warn{font-size:.8rem;color:#aaa;margin:6px 0}
+</style></head><body>
+<div id="clock"></div><div id="date"></div>
+<button id="mic"><span>🎤</span><b id="mtxt">Pulse y hable</b></button>
+<div id="say" aria-live="polite"></div>
+<div class="row"><input id="txt" placeholder="O escriba aquí" aria-label="Escriba aquí"><button id="send" class="go" style="flex:0 0 auto">Enviar</button></div>
+<button id="learn" class="go learn">🎓 Quiero aprender algo</button>
+<div class="grid">
+<button data-p="call">📞 Llamar</button><button data-p="rem">⏰ Avisos</button>
+<button data-p="list">📝 Lista</button><button id="meteo">🌤️ El tiempo</button>
+<button id="again">🔊 Repetir</button><button id="size">🔍 Letra grande</button>
+</div>
+<div id="panel"></div>
+<a class="b sos" href="tel:112">🆘 Emergencia: llamar al 112</a>
+<script>
+const $=id=>document.getElementById(id);
+const load=k=>{try{return JSON.parse(localStorage.getItem(k))||[]}catch{return[]}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{say("No he podido guardar.")}};
+let last="",voice,rec,open="",hist=[],busy=false,L=null;
+const norm=s=>s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+
+function pickVoice(){
+  const v=speechSynthesis.getVoices().filter(v=>v.lang.startsWith("es"));
+  const score=x=>(/natural|neural/i.test(x.name)?4:0)+(/google|enhanced|premium|mejorada/i.test(x.name)?2:0)+(x.lang==="es-ES"?1:0);
+  voice=v.sort((a,b)=>score(b)-score(a))[0];
+}
+if(window.speechSynthesis){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
+function speak(t){
+  if(!window.speechSynthesis)return;
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(t);
+  u.lang="es-ES";if(voice)u.voice=voice;u.rate=.92;
+  speechSynthesis.speak(u);
+}
+function say(t){$("say").textContent=last=t;speak(t)}
+function el(tag,text,parent,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;parent.appendChild(e);return e}
+async function api(mode,messages){
+  const r=await fetch("/api/chat",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({mode,messages})});
+  if(r.status===429)throw "Estoy un poco cansado. Espere un minuto y pregúnteme otra vez.";
+  if(!r.ok)throw "No he podido responder. Espere un momento y pruebe otra vez.";
+  return (await r.json()).text;
+}
+
+/* ---------- Paneles: llamar, avisos, lista ---------- */
+const panels={
+  call:{key:"contacts",title:"Llamar a la familia",fields:[["Nombre","text"],["Teléfono","tel"]]},
+  rem:{key:"rems",title:"Avisos diarios (suenan solo con la app abierta)",fields:[["Qué hay que hacer","text"],["Hora","time"]]},
+  list:{key:"items",title:"Lista de la compra y notas",fields:[["Escriba algo","text"]]}
+};
+function draw(name){
+  open=name;L=null;const P=$("panel");P.textContent="";if(!name)return;
+  const c=panels[name],data=load(c.key);
+  el("h2",c.title,P);
+  data.forEach((d,i)=>{
+    const r=el("div","",P,"row");
+    if(name==="call"){const a=el("a","📞 "+d[0],r,"b go");a.href="tel:"+d[1].replace(/[^+\d]/g,"")}
+    else el("button",d.join(" · "),r).onclick=()=>say(d.join(", "));
+    const x=el("button","Borrar",r);x.style.flex="0 0 auto";
+    x.onclick=()=>{if(x.textContent==="Borrar"){x.textContent="¿Seguro?";return}data.splice(i,1);save(c.key,data);draw(name)};
+  });
+  const inputs=c.fields.map(([ph,type])=>{const i=el("input","",el("div","",P,"row"));i.placeholder=ph;i.type=type;i.setAttribute("aria-label",ph);return i});
+  el("button","Guardar",el("div","",P,"row"),"go").onclick=()=>{
+    const v=inputs.map(i=>i.value.trim());
+    if(v.some(x=>!x))return say("Rellene todos los huecos, por favor.");
+    data.push(v);save(c.key,data);draw(name);say("Guardado.");
+  };
+}
+document.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{draw(open===b.dataset.p?"":b.dataset.p);if(open)$("panel").scrollIntoView()});
+
+/* ---------- Lecciones paso a paso ---------- */
+const POS=/^[tmb][lcr]$/,TYPES=["paso","teclear","quiz","web"];
+function cleanLesson(raw){
+  let d;try{d=JSON.parse(raw)}catch{const m=raw.match(/\{[\s\S]*\}/);if(!m)throw 0;d=JSON.parse(m[0])}
+  const str=(v,n)=>String(v||"").slice(0,n);
+  const steps=(Array.isArray(d.steps)?d.steps:[]).slice(0,10).map(s=>{
+    const type=TYPES.includes(s.type)?s.type:"paso";
+    const o={type,say:str(s.say,300)};
+    if(type==="paso"){
+      o.device=s.device==="ordenador"?"ordenador":"movil";
+      o.items=(Array.isArray(s.items)?s.items:[]).slice(0,6).map(i=>({label:str(i.label,40),pos:POS.test(i.pos)?i.pos:"mc"}));
+      o.target=Number.isInteger(s.target)&&s.target>=0&&s.target<o.items.length?s.target:-1;
+    }
+    if(type==="teclear"){o.text=str(s.text,80).trim();if(!o.text)return null}
+    if(type==="quiz"){
+      o.q=str(s.q,200);o.options=(Array.isArray(s.options)?s.options:[]).slice(0,4).map(x=>str(x,80));
+      o.answer=s.answer;o.why=str(s.why,250);
+      if(!o.q||o.options.length<2||!Number.isInteger(o.answer)||o.answer<0||o.answer>=o.options.length)return null;
+    }
+    if(type==="web"){o.query=str(s.query,100).trim();if(!o.query)return null}
+    return o.say||o.q?o:null;
+  }).filter(Boolean);
+  if(!steps.length)throw 0;
+  return{title:str(d.title||"Lección",80),steps,i:0};
+}
+async function lesson(q){
+  if(busy)return;busy=true;$("say").textContent="Preparando la lección…";
+  try{
+    L=cleanLesson(await api("lesson",[{role:"user",content:"Quiero aprender: "+q.slice(0,500)}]));
+    open="";showStep();$("say").textContent="";
+  }catch(e){say(typeof e==="string"?e:"No he podido preparar la lección. Pruebe a decirlo de otra forma.")}
+  busy=false;
+}
+function typing(P,s){
+  const box=el("div","",P,"typ");
+  const spans=[...s.text].map(c=>el("span",c,box,"ch"));
+  const inp=el("input","",P);inp.placeholder="Escriba aquí lo de arriba";inp.setAttribute("aria-label","Escriba el texto");
+  inp.autocomplete="off";inp.autocapitalize="off";inp.spellcheck=false;inp.style.width="100%";
+  const fb=el("div","",P,"help");fb.hidden=true;let done=false;
+  inp.oninput=()=>{
+    const v=inp.value;
+    spans.forEach((sp,k)=>{sp.className="ch"+(k<v.length?(v[k]===s.text[k]?" ok":" bad"):"")});
+    if(v===s.text&&!done){done=true;fb.hidden=false;fb.textContent="✅ ¡Muy bien, perfecto! Pulse Siguiente.";speak("Muy bien, perfecto.")}
+  };
+  setTimeout(()=>inp.focus(),300);
+}
+function quiz(P,s){
+  el("div",s.q,P,"step");
+  const fb=el("div","",P,"help");fb.hidden=true;
+  s.options.forEach((o,k)=>{
+    const b=el("button",o,P,"opt");
+    b.onclick=()=>{
+      fb.hidden=false;
+      if(k===s.answer){b.className="opt ok";fb.textContent="✅ ¡Correcto! "+s.why;speak("Correcto. "+s.why)}
+      else{b.className="opt bad";b.disabled=true;fb.textContent="Casi. Inténtelo otra vez.";speak("Casi. Inténtelo otra vez.")}
+    };
+  });
+}
+function showStep(){
+  const P=$("panel");P.textContent="";const s=L.steps[L.i];
+  el("div",`${L.title} · Paso ${L.i+1} de ${L.steps.length}`,P,"prog");
+  if(s.type==="paso"&&s.items.length){
+    const sc=el("div","",P,"scene "+s.device);
+    s.items.forEach((it,n)=>{
+      const cell=el("div","",sc,"cell");
+      cell.style.gridRow="tmb".indexOf(it.pos[0])+1;cell.style.gridColumn="lcr".indexOf(it.pos[1])+1;
+      if(n===s.target)el("span","👇",cell);
+      el("div",it.label,cell,"it"+(n===s.target?" t":""));
+    });
+    el("div","Dibujo de ejemplo: su pantalla puede ser algo distinta.",P,"warn");
+  }
+  if(s.say)el("div",s.say,P,"step");
+  if(s.type==="teclear")typing(P,s);
+  if(s.type==="quiz")quiz(P,s);
+  if(s.type==="web"){
+    const a=el("a","🔎 Buscar en Google: "+s.query,P,"b go");
+    a.href="https://www.google.com/search?q="+encodeURIComponent(s.query);a.target="_blank";a.rel="noopener";
+    el("div","Cuidado: no escriba contraseñas ni datos del banco en ninguna web, y no pague nada sin preguntar a un familiar. Al terminar, vuelva a esta app.",P,"warn");
+  }
+  const help=el("div","",P,"help");help.hidden=true;
+  const r1=el("div","",P,"row");
+  const prev=el("button","⬅ Anterior",r1);prev.disabled=L.i===0;prev.onclick=()=>{L.i--;showStep()};
+  const lastStep=L.i===L.steps.length-1;
+  el("button",lastStep?"✅ Terminar":"Siguiente ➡",r1,"go").onclick=()=>{if(lastStep){L=null;$("panel").textContent="";say("¡Muy bien! Ha terminado la lección.")}else{L.i++;showStep()}};
+  const r2=el("div","",P,"row");
+  const text=(s.say||"")+(s.q?". "+s.q:"");
+  el("button","🔊 Repetir",r2).onclick=()=>speak(text);
+  el("button","❓ No lo entiendo",r2).onclick=async()=>{
+    if(busy)return;busy=true;help.hidden=false;help.textContent="Pensando…";
+    try{
+      const t=await api("chat",[{role:"user",content:`Estoy aprendiendo "${L.title}". En el paso ${L.i+1} dice: "${text}". No lo entiendo o no me sale. Explícamelo de otra forma, más fácil.`}]);
+      help.textContent=t;speak(t);
+    }catch(e){help.textContent=typeof e==="string"?e:"No hay conexión."}
+    busy=false;
+  };
+  el("button","✖ Cerrar la lección",P).onclick=()=>{L=null;speechSynthesis?.cancel();$("panel").textContent=""};
+  speak(text);P.scrollIntoView();
+}
+$("learn").onclick=()=>{say("¿Qué quiere aprender? Pulse el botón naranja y dígamelo, o escríbalo.");$("txt").focus()};
+
+/* ---------- El tiempo, órdenes y chat ---------- */
+function weather(){
+  if(!navigator.geolocation)return say("Este aparato no me deja saber dónde está.");
+  say("Un momento, miro el tiempo.");
+  navigator.geolocation.getCurrentPosition(async p=>{
+    try{
+      const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.coords.latitude.toFixed(2)}&longitude=${p.coords.longitude.toFixed(2)}&current=temperature_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1`);
+      if(!r.ok)throw 0;const d=await r.json();
+      say(`Ahora hay ${Math.round(d.current.temperature_2m)} grados. Hoy la máxima es ${Math.round(d.daily.temperature_2m_max[0])} y la mínima ${Math.round(d.daily.temperature_2m_min[0])}. Probabilidad de lluvia: ${d.daily.precipitation_probability_max[0]} por ciento.`);
+    }catch{say("No he podido mirar el tiempo. Revise el wifi.")}
+  },()=>say("Para decirle el tiempo necesito permiso de ubicación."));
+}
+async function chat(q){
+  if(busy)return;busy=true;$("say").textContent="Pensando…";
+  const messages=[...hist.slice(-4),{role:"user",content:q.slice(0,2000)}];
+  try{const text=await api("chat",messages);hist=[...messages,{role:"assistant",content:text.slice(0,4000)}];say(text)}
+  catch(e){say(typeof e==="string"?e:"No hay conexión. Revise el wifi.");$("txt").value=q}
+  busy=false;
+}
+function run(q){
+  q=q.trim();if(!q)return;$("txt").value="";
+  const t=norm(q);let m;
+  if(m=q.match(/^(?:apunta|anota|añade)\s+(.+)/i)){const d=load("items");d.push([m[1]]);save("items",d);draw("list");say("Apuntado: "+m[1])}
+  else if(/^llama/.test(t)){
+    const c=load("contacts").find(c=>t.includes(norm(c[0])));
+    draw("call");say(c?`Pulse el botón naranja para llamar a ${c[0]}.`:"Elija a quién llamar, o añada el contacto.");
+  }
+  else if(/que hora/.test(t))say("Son las "+new Date().toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"}));
+  else if(/que dia|fecha/.test(t))say("Hoy es "+$("date").textContent);
+  else if(/el tiempo|llov|lluvia/.test(t))weather();
+  else if(/aviso|pastilla|medic/.test(t)){draw("rem");say("Estos son sus avisos.")}
+  else if(/^(mi )?lista|compra/.test(t)){draw("list");say("Esta es su lista.")}
+  else if(/^(como|quiero (aprender|saber|hacer)|ensena|explica|ayudame a|necesito aprender|aprender)/.test(t))lesson(q);
+  else chat(q);
+}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const errors={"not-allowed":"El micrófono está bloqueado. Pulse el candado junto a la dirección y permita el micrófono.",
+  "audio-capture":"No encuentro ningún micrófono en este aparato.",
+  "network":"El servicio de voz no responde. Revise internet o pruebe con Google Chrome.",
+  "service-not-allowed":"Este navegador no permite usar la voz. Pruebe con Google Chrome.",
+  "no-speech":"No he oído nada. Pulse y hable un poco más fuerte."};
+$("mic").onclick=()=>{
+  if(rec)return rec.stop();
+  if(!SR)return say("Este navegador no puede escuchar. Abra la app en Google Chrome.");
+  window.speechSynthesis?.cancel();
+  rec=new SR();rec.lang="es-ES";
+  rec.onresult=e=>{const q=e.results[0][0].transcript;$("say").textContent="Ha dicho: "+q;run(q)};
+  rec.onerror=e=>{if(e.error!=="aborted")say(errors[e.error]||"Error del micrófono: "+e.error)};
+  rec.onend=()=>{rec=null;$("mic").classList.remove("on");$("mtxt").textContent="Pulse y hable"};
+  try{rec.start();$("mic").classList.add("on");$("mtxt").textContent="Le escucho"}catch{rec=null;say("No he podido encender el micrófono.")}
+};
+$("send").onclick=()=>run($("txt").value);
+$("txt").onkeydown=e=>{if(e.key==="Enter")run($("txt").value)};
+$("meteo").onclick=weather;
+$("again").onclick=()=>last&&say(last);
+$("size").onclick=()=>{const b=document.documentElement.classList.toggle("big");$("size").textContent=b?"🔍 Letra normal":"🔍 Letra grande";save("big",b?[1]:[])};
+if(load("big").length)$("size").click();
+const fired=new Set();
+function tick(){
+  const n=new Date(),h=n.toTimeString().slice(0,5);
+  $("clock").textContent=h;
+  $("date").textContent=n.toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"});
+  load("rems").forEach(r=>{const k=n.toDateString()+r.join();if(r[1]===h&&!fired.has(k)){fired.add(k);say("Aviso: "+r[0])}});
+}
+tick();setInterval(tick,5000);
+$("say").textContent=last="¡Hola! Pulse el botón naranja y dígame qué necesita, o qué quiere aprender.";
+</script></body></html>
